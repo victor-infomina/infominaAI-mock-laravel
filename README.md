@@ -138,6 +138,32 @@ wherever this app is actually deployed — no manual file assembly needed.
    `POST /admin-api/cases` on the deployed instance, which writes the case folder
    there directly — no rebuild/redeploy needed.
 
+### From a list of regNos: the `ssm-mock-import` Claude skill
+
+To import real entities that were purchased in production, starting from nothing but their
+registration numbers, use the [`ssm-mock-import`](.claude/skills/ssm-mock-import/SKILL.md)
+skill. It is Python only: no PHP, no local app and no BE database access. Ask Claude Code to
+"import these regNos into the ssm-mock", or run the script yourself:
+
+```bash
+cd .claude/skills/ssm-mock-import
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt   # once
+cp .env.example .env.local                                            # once: fill in the blanks
+.venv/bin/python scripts/ssm_import.py check-env
+.venv/bin/python scripts/ssm_import.py scan work/regnos.txt [--idaman]  # one regNo per line
+.venv/bin/python scripts/ssm_import.py build                           # dry run: work/cases/
+.venv/bin/python scripts/ssm_import.py push --yes                      # to SSM_MOCK_REMOTE_URL
+.venv/bin/python scripts/ssm_import.py clean                           # delete work/
+```
+
+`scan` finds each regNo's newest v2 profile purchase (ROC / ROB / LLP) in the production S3
+bucket, with its report PDF and, with `--idaman`, its purchased Idaman documents. It also says
+whether a case with that key already exists on the mock (a push replaces it). `build` writes
+the same case folders as `ssm:import-cases` below. `.env.local` needs a read-only key for the
+production bucket and an `admin_sync` credential from the deployed instance's `/tokens` page;
+the variables are listed in the skill's `SKILL.md`. `.env.local` and `work/` (real company
+data) are gitignored.
+
 ### Bulk import from a CSV export (e.g. from the prod database)
 
 When the entities you want aren't in the dev DB, export them from whichever BE database
