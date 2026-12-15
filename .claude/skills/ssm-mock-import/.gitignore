@@ -1,0 +1,5 @@
+# secrets and real company data stay on the machine that ran the import
+.env.local
+.venv/
+work/
+__pycache__/
