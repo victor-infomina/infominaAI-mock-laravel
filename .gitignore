@@ -25,4 +25,5 @@ yarn-error.log
 /.zed
 
 # Local agent tooling / stale worktree copies
-/.claude
+/.claude/*
+!/.claude/skills/
