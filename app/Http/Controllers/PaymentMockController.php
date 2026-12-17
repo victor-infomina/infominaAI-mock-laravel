@@ -18,8 +18,13 @@ use Illuminate\View\View;
  *   2. We render a page where the tester picks success / failed / pending.
  *   3. Submitting POSTs to /payment/{merchantId}/complete, which signs the
  *      callback params with the shared secret and 302s the browser to
- *      {return_url}/payment/result?status_id=&order_id=&transaction_id=&msg=&hash=
+ *      {origin of return_url}/payment/result?status_id=&order_id=&transaction_id=&msg=&hash=
  *      exactly as Senangpay's return_url redirect does.
+ *
+ * Only the origin (scheme://host[:port]) of return_url is used: any path,
+ * query or trailing slash is dropped. Real Senangpay ignores the per-order
+ * return_url and always returns to the merchant-wide <origin>/payment/result;
+ * the FE's /payment/result then resolves the order's own result page.
  *
  * Hash formulas (see infominaAI-BE PaymentGatewayService / FE PaymentUtils):
  *   submission (FE -> gateway): HMAC-SHA256(key, key + detail + amount + order_id)
@@ -108,7 +113,10 @@ class PaymentMockController extends Controller
         }
         $data = $validator->validated();
 
-        if (($forbidden = $this->forbiddenUnlessAllowed($data['return_url'])) !== null) {
+        // Like real Senangpay, return to the origin only: an edited or pasted
+        // full URL (e.g. .../web/payment-result) still lands on /payment/result.
+        $origin = $this->originOf($data['return_url']) ?? $data['return_url'];
+        if (($forbidden = $this->forbiddenUnlessAllowed($origin)) !== null) {
             return $forbidden;
         }
 
@@ -118,10 +126,10 @@ class PaymentMockController extends Controller
             'order_id' => $data['order_id'],
             'transaction_id' => $data['transaction_id'],
             'msg' => $msg,
-            'hash' => $this->hash($this->keyFor($data['return_url']), $data['status_id'], $data['order_id'], $data['transaction_id'], $msg),
+            'hash' => $this->hash($this->keyFor($origin), $data['status_id'], $data['order_id'], $data['transaction_id'], $msg),
         ]);
 
-        return redirect()->away(rtrim($data['return_url'], '/').'/payment/result?'.$query);
+        return redirect()->away($origin.'/payment/result?'.$query);
     }
 
     /**
@@ -130,11 +138,15 @@ class PaymentMockController extends Controller
      * cross-origin form POST (Origin, else Referer trimmed to its origin), then
      * MOCK_REDIRECT_URL. Browsers send neither header on an HTTPS->HTTP
      * downgrade (Origin may be the literal "null"), hence the env fallback.
+     * Only the origin of return_url is kept (a path such as /web/payment-result
+     * is dropped), as real Senangpay ignores the per-order return URL.
      */
     private function resolveReturnOrigin(Request $request): string
     {
         if (filled($request->input('return_url'))) {
-            return (string) $request->input('return_url');
+            $returnUrl = (string) $request->input('return_url');
+
+            return $this->originOf($returnUrl) ?? $returnUrl;
         }
 
         foreach ([$request->headers->get('Origin'), $request->headers->get('Referer')] as $candidate) {

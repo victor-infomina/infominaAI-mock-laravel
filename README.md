@@ -93,11 +93,17 @@ the same hosted-form protocol, so BE/FE need no code change beyond selecting the
   `2` pending authorization) and confirms the frontend origin to return to. That origin
   is auto-detected from the browser's `Origin`/`Referer` headers on the cross-origin form
   POST, so one deployment serves dev and staging without configuration; an explicit
-  `return_url` field wins, and `MOCK_REDIRECT_URL` is only the fallback.
+  `return_url` field wins, and `MOCK_REDIRECT_URL` is only the fallback. Only the origin
+  (`scheme://host[:port]`) of `return_url` is kept — a path such as `/web/payment-result`
+  is dropped, as real Senangpay does.
 - `POST /payment/{merchantId}/complete` — signs the callback params and `302`s the
-  browser to `{return_url}/payment/result?status_id=&order_id=&transaction_id=&msg=&hash=`,
-  exactly like Senangpay's return-URL redirect. The FE then POSTs those to BE's
-  `/payment/update`, which verifies the hash with its own `SENANGPAY_SECRET_KEY`.
+  browser to `{origin of return_url}/payment/result?status_id=&order_id=&transaction_id=&msg=&hash=`,
+  exactly like Senangpay's return-URL redirect. Any path, query or trailing slash in
+  `return_url` is dropped: real Senangpay ignores the per-order return URL and always
+  returns to the merchant-wide `<origin>/payment/result`, whose FE page then resolves the
+  order's own result page (in-app, partner, account or web checkout). The FE then POSTs
+  the params to BE's `/payment/update`, which verifies the hash with its own
+  `SENANGPAY_SECRET_KEY`.
 - `POST /payment/generate-hash` — JSON `{statusId, orderId, transactionId, msg}` → `{hash}`;
   handy for scripting callbacks. Hash is `HMAC-SHA256(key, key+status_id+order_id+transaction_id+msg)`.
 

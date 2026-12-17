@@ -248,6 +248,20 @@ class PaymentMockTest extends TestCase
         $response->assertSee('value="http://localhost:4300"', false);
     }
 
+    public function test_page_prefills_return_box_with_origin_of_a_full_return_url(): void
+    {
+        // BE sends the order's own result page; real Senangpay ignores the
+        // path and returns to the merchant-wide <origin>/payment/result.
+        $response = $this->post('/payment/756173209342181', [
+            'order_id' => 'order-123',
+            'return_url' => 'https://dev-aiexe.infomina.ai/web/payment-result',
+        ]);
+
+        $response->assertOk();
+        $response->assertSee('value="https://dev-aiexe.infomina.ai"', false);
+        $response->assertDontSee('/web/payment-result', false);
+    }
+
     public function test_null_origin_header_is_ignored_in_favour_of_configured_fallback(): void
     {
         config(['services.senangpay.redirect_url' => 'https://dev-aiexe.infomina.ai']);
@@ -277,6 +291,24 @@ class PaymentMockTest extends TestCase
         $this->assertSame('order-123', $query['order_id']);
         $this->assertSame('txn-456', $query['transaction_id']);
         $this->assertSame('Payment_was_successful', $query['msg']);
+        $this->assertSame($this->senangpayHash('1', 'order-123', 'txn-456', 'Payment_was_successful'), $query['hash']);
+    }
+
+    public function test_complete_drops_path_from_return_url(): void
+    {
+        $response = $this->post('/payment/756173209342181/complete', [
+            'order_id' => 'order-123',
+            'transaction_id' => 'txn-456',
+            'status_id' => '1',
+            'return_url' => 'http://localhost:4300/web/payment-result',
+        ]);
+
+        $response->assertRedirect();
+        $location = $response->headers->get('Location');
+        $this->assertStringStartsWith('http://localhost:4300/payment/result?', $location);
+
+        parse_str(parse_url($location, PHP_URL_QUERY), $query);
+        $this->assertSame('1', $query['status_id']);
         $this->assertSame($this->senangpayHash('1', 'order-123', 'txn-456', 'Payment_was_successful'), $query['hash']);
     }
 
