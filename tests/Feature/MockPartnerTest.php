@@ -221,6 +221,19 @@ class MockPartnerTest extends TestCase
         }
     }
 
+    public function test_does_not_follow_a_redirect_from_aiexe(): void
+    {
+        Http::fake(fn () => Http::response('', 307, ['Location' => 'https://evil.test/sso/login-link']));
+
+        $this->actingAs($this->admin)->withSession($this->pending())
+            ->get('/mock-partner/sso?state=s1')
+            ->assertOk()
+            ->assertSee('307');
+
+        $this->assertCount(1, Http::recorded());
+        Http::assertNotSent(fn (Request $request) => str_contains($request->url(), 'evil.test'));
+    }
+
     public function test_shows_the_aiexe_error_code_and_reference(): void
     {
         Http::fake([self::LOGIN_LINK => Http::response([

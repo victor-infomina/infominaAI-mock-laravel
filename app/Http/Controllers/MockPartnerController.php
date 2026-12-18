@@ -121,6 +121,7 @@ class MockPartnerController extends Controller
             ])
                 ->withBody($body, 'application/json')
                 ->timeout(10)
+                ->withoutRedirecting()
                 ->post(rtrim($target['api_url'], '/').LoginLinkSigner::PATH);
         } catch (ConnectionException) {
             $this->log($targetName, $userKey, null, null, null);
