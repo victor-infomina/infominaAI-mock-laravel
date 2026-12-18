@@ -511,6 +511,9 @@ Then add the target to `MOCK_PARTNER_TARGETS` on this app — one JSON object, k
 - Every field is required; `secret` must base64-decode to 32 bytes. A target with a problem is listed
   on the portal page with the reason (never the secret) and cannot be picked. With no valid target
   the page says "No AIExe environments are configured." and the actions answer `503`.
+- In `.env` the value must be single-quoted JSON on one line (`MOCK_PARTNER_TARGETS='{"dev":{...}}'`),
+  so it contains no single quote. For the cPanel release it is passed through `build-release.sh`
+  (shell or release env file), which validates it and writes it; see DEPLOY.md.
 
 ### Mock users and switches
 
