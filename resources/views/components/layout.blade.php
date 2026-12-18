@@ -18,6 +18,7 @@
                 <nav class="flex items-center gap-6">
                     <a href="{{ route('tokens.index') }}" class="eyebrow {{ request()->routeIs('tokens.*') ? 'text-wire' : 'text-ink/50 hover:text-ink' }}">Tokens</a>
                     <a href="{{ route('webhook-inbox.index') }}" class="eyebrow {{ request()->is('admin/webhook-inbox*') ? 'text-wire' : 'text-ink/50 hover:text-ink' }}">Webhook Inbox</a>
+                    <a href="{{ route('mock-partner.index') }}" class="eyebrow {{ request()->is('mock-partner*') ? 'text-wire' : 'text-ink/50 hover:text-ink' }}">Mock Partner</a>
                     @if (app()->environment('local'))
                         <a href="/admin/sync-cases" class="eyebrow {{ request()->is('admin/sync-cases*') ? 'text-wire' : 'text-ink/50 hover:text-ink' }}">Sync Cases</a>
                     @endif
