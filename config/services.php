@@ -40,6 +40,10 @@ return [
         'redirect_url' => env('MOCK_REDIRECT_URL'),
     ],
 
+    'mock_partner' => [
+        'targets' => json_decode(env('MOCK_PARTNER_TARGETS', '{}'), true) ?: [],
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),
