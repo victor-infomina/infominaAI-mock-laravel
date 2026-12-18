@@ -449,6 +449,91 @@ Public routes: `POST /webhook-inbox/{slug}/{token}` and `GET /webhook-inbox/{slu
 (wrong token or unknown slug → 404, nothing stored). Admin routes live under
 `/admin/webhook-inbox` and work on the deployed instance (login only, not `APP_ENV=local`).
 
+## Mock Partner (AIExe SSO)
+
+Plays a **Partner** for AIExe's partner SSO (AE-799, Option B: signed login code), so a tester can sign in
+to a dev, staging or local AIExe through the real flow without a real Partner. The tester logs in to this
+app, opens **Mock Partner** (`/mock-partner`), picks an AIExe environment and a mock user, and clicks
+**Go to AIExe**:
+
+1. The portal stores the choice in the session and sends the browser to `{fe_url}/sso/start?partner={public_id}`.
+2. AIExe redirects the browser back to this app's handler, `GET /mock-partner/sso?state=…`.
+3. The handler signs `POST {api_url}/api/partner/v1/sso/login-link` (`AIEXE-SSO-V1`, HMAC-SHA256 with the
+   key's secret; headers `X-SSO-Key-Id`, `X-SSO-Timestamp`, `X-SSO-Request-Id`, `X-SSO-Signature`) with the
+   mock user in the body, and on `201` redirects the browser to the returned `loginUrl` (only if it is on the
+   target's `fe_url` origin).
+4. Any other answer shows a result page with the HTTP status, AIExe's error `code` and `supportRef`.
+
+All three routes need the admin login. The handler code (`app/Http/Controllers/MockPartnerController.php`,
+`app/Services/MockPartner/LoginLinkSigner.php`) is a working reference a Partner's developers can read
+when building their own handler.
+
+**Test Partner only.** Every key configured here must belong to a clearly named test Partner, e.g.
+"Mock Partner (test)", in that AIExe environment — never a real Partner's key. Anyone with this app's
+login can sign in to AIExe as any mock user of that Partner.
+
+### Setting up a target
+
+On each AIExe environment, as an AIExe admin:
+
+1. Create a Partner named **Mock Partner (test)**.
+2. On its **SSO** tab, choose the signed login code method and set the handler URL to
+   `https://<this app's host>/mock-partner/sso` (AIExe admin requires https; the deployed app's is
+   `https://ssm-mock.xandarcraft.com/mock-partner/sso`). AIExe's `/sso/start` also refuses to
+   redirect to a non-https handler, so a local check needs this app behind a local TLS front
+   (`php artisan serve` has none).
+3. Generate a key. Copy the key ID and the secret (shown once) and the Partner's SSO public ID.
+
+Then add the target to `MOCK_PARTNER_TARGETS` on this app — one JSON object, keyed by target name
+(placeholder values shown; real secrets live only in the deployment env):
+
+```json
+{
+  "dev": {
+    "label": "AIExe dev",
+    "fe_url": "https://dev-aiexe.example",
+    "api_url": "https://dev-api-aiexe.example",
+    "sign_host": "dev-api-aiexe.example",
+    "public_id": "<Partner SSO public ID>",
+    "key_id": "<key ID>",
+    "secret": "<base64 secret, 32 bytes>",
+    "clash_email": "<an email that already has an AIExe account there>"
+  },
+  "staging": { "...": "same fields" }
+}
+```
+
+- `fe_url` must equal that AIExe's `DOMAIN_URL` exactly: lowercase host, no default port (`:443`/`:80`),
+  no trailing path. The handler only follows a `loginUrl` on this origin.
+- `sign_host` must equal that AIExe's `PARTNER_SSO_API_HOST` (lowercase host only) — it is part of the
+  signed string, so a mismatch answers `401 SSO_BAD_SIGNATURE`.
+- `api_url` is the AIExe API base the handler posts to (server to server).
+- Every field is required; `secret` must base64-decode to 32 bytes. A target with a problem is listed
+  on the portal page with the reason (never the secret) and cannot be picked. With no valid target
+  the page says "No AIExe environments are configured." and the actions answer `503`.
+
+### Mock users and switches
+
+Defined in `config/mock_partner.php` (emails end in `@mock-partner.test`):
+
+| User | External ID | Use it for |
+|---|---|---|
+| `alice` | `mock-alice` | First login (AIExe Terms page); sends a company with registration number `000123456789` (leading zeros) |
+| `bob` | `mock-bob` | Returning login — the second time goes straight to AIExe home |
+| `clash` | `mock-clash` | Email is the target's `clash_email` → AIExe's existing-account (email in use) page with a reference |
+| `mover` | `mock-mover` | Email change: `mock-mover@…`, or `mock-mover-2@…` with `use_changed_email` |
+| `yyc-twin` | `yyc-user-123` | Same external ID as a YYC mock user, to check identities are per Partner |
+
+Switches (checkboxes on the portal):
+
+- `bad_signature` — flips one hex character of the signature → `401 SSO_BAD_SIGNATURE`.
+- `stale_timestamp` — signs with now − 120 s → `401 SSO_STALE_TIMESTAMP`.
+- `reuse_request_id` — resends the previous request ID from this session → `409 SSO_REQUEST_REPLAYED`.
+- `use_changed_email` — `mover` only: sends the changed email.
+
+The app logs only target, mock user, HTTP status and AIExe `code` / `supportRef` — never the secret,
+signature, state, code or `loginUrl`.
+
 ## Environment variables
 
 - `APP_URL` — must be this app's real public URL; it's used to build the `documentUrl` field `infominaAI-BE` fetches directly.
@@ -467,6 +552,7 @@ Public routes: `POST /webhook-inbox/{slug}/{token}` and `GET /webhook-inbox/{slu
 - `SSM_GATEWAY_MOCK_RECAPTCHA_SITEKEY` — sitekey rendered on `/ssm-gateway/login` (defaults to Google's always-pass reCAPTCHA v2 test key).
 - `SSM_MOCK_WEBHOOK_INBOX_PATH` — optional override for the webhook-inbox directory (defaults to `storage/app/webhook-inbox`).
 - `SSM_MOCK_WEBHOOK_INBOX_TIMEOUT_SECONDS` — how long an inbox in `timeout` response mode sleeps before answering 200 (defaults to `20`, past the BE's 15 s webhook timeout).
+- `MOCK_PARTNER_TARGETS` — AIExe environments for the Mock Partner (JSON object, see "Mock Partner (AIExe SSO)"). Holds test-Partner key secrets: set it only in the deployment env.
 
 ## Admin UI and API credentials
 
