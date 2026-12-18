@@ -197,8 +197,23 @@ class MockPartnerTest extends TestCase
 
     public function test_refuses_a_login_url_on_another_origin(): void
     {
-        foreach (['https://evil.test/sso/land?code=abc', 'http://fe.aiexe.test/sso/land', 'https://fe.aiexe.test:8443/sso/land', '/relative'] as $url) {
-            Http::fake([self::LOGIN_LINK => Http::response(['loginUrl' => $url, 'expiresIn' => 60], 201)]);
+        $refused = [
+            'https://evil.test/sso/land?code=abc',
+            'http://fe.aiexe.test/sso/land',
+            'https://fe.aiexe.test:8443/sso/land',
+            '/relative',
+            'https://evil.test\\@fe.aiexe.test/x',
+            'https://fe.aiexe.test@evil.test/x',
+            "https://fe.aiexe.test/sso/land\t?code=abc",
+            'https://fe.aiexe.test/sso land',
+            'https://user:pass@fe.aiexe.test/x',
+        ];
+        // One fake for the whole loop: Http::fake stubs accumulate and the first match wins.
+        $url = null;
+        Http::fake(function () use (&$url) {
+            return Http::response(['loginUrl' => $url, 'expiresIn' => 60], 201);
+        });
+        foreach ($refused as $url) {
 
             $response = $this->actingAs($this->admin)->withSession($this->pending())->get('/mock-partner/sso?state=s1');
 
@@ -310,10 +325,12 @@ class MockPartnerTest extends TestCase
         $spy = Log::spy();
         $signatures = [];
         $loginUrl = 'https://fe.aiexe.test/sso/land?code=secret-code-123';
-        Http::fake(function (Request $request) use (&$signatures, $loginUrl) {
+        // One fake for the whole test: Http::fake stubs accumulate and the first match wins.
+        $next = Http::response(['loginUrl' => $loginUrl, 'expiresIn' => 60], 201);
+        Http::fake(function (Request $request) use (&$signatures, &$next) {
             $signatures[] = $request->header('X-SSO-Signature')[0];
 
-            return Http::response(['loginUrl' => $loginUrl, 'expiresIn' => 60], 201);
+            return $next;
         });
 
         $bodies = [];
@@ -321,9 +338,10 @@ class MockPartnerTest extends TestCase
         $bodies[] = $this->actingAs($this->admin)->post('/mock-partner/go', ['target' => 'dev', 'user' => 'alice'])->getContent();
         $bodies[] = $this->actingAs($this->admin)->get('/mock-partner/sso?state=state-value-xyz')->getContent();
 
-        Http::fake([self::LOGIN_LINK => Http::response(['code' => 'SSO_BAD_SIGNATURE', 'supportRef' => 'REF-1'], 401)]);
+        $next = Http::response(['code' => 'SSO_BAD_SIGNATURE', 'supportRef' => 'REF-1'], 401);
         $bodies[] = $this->actingAs($this->admin)->withSession($this->pending('alice', ['bad_signature']))
-            ->get('/mock-partner/sso?state=state-value-xyz')->getContent();
+            ->get('/mock-partner/sso?state=state-value-xyz')
+            ->assertOk()->assertSee('SSO_BAD_SIGNATURE')->getContent();
 
         $this->assertNotEmpty($signatures);
         foreach ($bodies as $body) {

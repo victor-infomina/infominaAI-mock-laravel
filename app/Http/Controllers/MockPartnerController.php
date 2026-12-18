@@ -197,19 +197,40 @@ class MockPartnerController extends Controller
         return is_array($decoded) ? $decoded : [];
     }
 
-    /** Scheme, host and port must match; default ports count as equal to none. */
-    private function sameOrigin(string $url, string $origin): bool
+    /**
+     * True only when $url starts with the canonical origin of $feUrl followed
+     * by "/". Rejects backslashes, whitespace, control characters and
+     * userinfo, so a PHP-vs-browser parser difference (e.g.
+     * "https://evil.test\@fe.aiexe.test/") cannot send the browser elsewhere.
+     */
+    private function sameOrigin(string $url, string $feUrl): bool
     {
-        $a = parse_url($url);
-        $b = parse_url($origin);
-        if (! is_array($a) || ! is_array($b) || ! isset($a['scheme'], $a['host'], $b['scheme'], $b['host'])) {
+        if (preg_match('/[\\\\\s\x00-\x1f\x7f]/', $url) === 1) {
             return false;
         }
-        $port = fn (array $p) => $p['port'] ?? (strtolower($p['scheme']) === 'https' ? 443 : (strtolower($p['scheme']) === 'http' ? 80 : null));
+        $parts = parse_url($url);
+        if (! is_array($parts) || isset($parts['user']) || isset($parts['pass'])) {
+            return false;
+        }
+        $origin = $this->canonicalOrigin($feUrl);
 
-        return strtolower($a['scheme']) === strtolower($b['scheme'])
-            && strtolower($a['host']) === strtolower($b['host'])
-            && $port($a) === $port($b);
+        return $origin !== null && str_starts_with($url, $origin.'/');
+    }
+
+    /** `scheme://host[:port]`, lowercase, default port dropped. */
+    private function canonicalOrigin(string $url): ?string
+    {
+        $parts = parse_url($url);
+        if (! is_array($parts) || ! isset($parts['scheme'], $parts['host'])) {
+            return null;
+        }
+        $scheme = strtolower($parts['scheme']);
+        $port = $parts['port'] ?? null;
+        if (($scheme === 'https' && $port === 443) || ($scheme === 'http' && $port === 80)) {
+            $port = null;
+        }
+
+        return $scheme.'://'.strtolower($parts['host']).($port !== null ? ':'.$port : '');
     }
 
     private function log(string $target, string $user, ?int $status, ?string $code, ?string $supportRef): void
