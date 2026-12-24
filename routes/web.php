@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\ApiClientController;
 use App\Http\Controllers\LoginController;
+use App\Http\Controllers\MockPartnerController;
 use App\Http\Controllers\SyncCasesController;
 use App\Http\Controllers\WebhookInbox\AdminController;
 use App\Http\Controllers\WebhookInbox\ReceiveController;
@@ -27,6 +28,11 @@ Route::middleware('auth')->group(function () {
     Route::get('/tokens', [ApiClientController::class, 'index'])->name('tokens.index');
     Route::post('/tokens', [ApiClientController::class, 'store'])->name('tokens.store');
     Route::post('/tokens/{apiClient}/revoke', [ApiClientController::class, 'revoke'])->name('tokens.revoke');
+
+    // Mock Partner for AIExe SSO (AE-819).
+    Route::get('/mock-partner', [MockPartnerController::class, 'index'])->name('mock-partner.index');
+    Route::post('/mock-partner/go', [MockPartnerController::class, 'go'])->name('mock-partner.go');
+    Route::get('/mock-partner/sso', [MockPartnerController::class, 'handle'])->name('mock-partner.sso');
 });
 
 Route::middleware('auth')->prefix('admin/webhook-inbox')->name('webhook-inbox.')->group(function () {

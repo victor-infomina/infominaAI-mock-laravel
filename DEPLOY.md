@@ -43,6 +43,18 @@ BE's key, so one deployment serves local, dev and staging. `MOCK_REDIRECT_URL` m
 added as a fallback for callers that send no `Origin`/`Referer`; the browser flow does
 not need it.
 
+To give the Mock Partner page its AIExe environments, pass `MOCK_PARTNER_TARGETS` the same
+way (the cPanel target has no shell, and every upgrade replaces `.env`, so it must be baked
+in at build time). It is one JSON object keyed by target name (format in the README's "Mock
+Partner (AIExe SSO)" section), in the release env file or the shell:
+
+    MOCK_PARTNER_TARGETS='{"dev":{"label":"AIExe dev","fe_url":"https://...","api_url":"https://...","sign_host":"...","public_id":"...","key_id":"...","secret":"...","clash_email":"..."}}' \
+    APP_URL=https://<your-domain> ./build-release.sh
+
+The script refuses to build if the value is not a valid JSON object or contains a single
+quote, writes it single-quoted into `.env`, and never prints it (`DRY_RUN=1` shows only
+`<set, N targets>`). Unset, the build warns and the page lists no environments.
+
 ## 1b. Upgrading an existing deployment
 
 The zip contains a **fresh** `database/database.sqlite` (empty API-credential table, new

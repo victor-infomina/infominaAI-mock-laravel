@@ -27,6 +27,10 @@
 #                                             environment allowed to use the mock; each
 #                                             secret must equal that BE's
 #                                             SENANGPAY_SECRET_KEY.
+#   MOCK_PARTNER_TARGETS                    - optional, JSON object of AIExe environments for the
+#                                             Mock Partner (see README). Must be valid JSON with
+#                                             no single quote; baked into .env single-quoted.
+#                                             Holds secrets: never printed by this script.
 #   SKIP_TESTS=1                           - skip the pre-build test run
 #   ALLOW_DIRTY=1                          - build even with uncommitted changes
 #                                             (uncommitted/untracked files are never
@@ -43,7 +47,7 @@ done
 
 # Variables a release env file may set. Values already exported in the shell win over
 # the file, so `APP_URL=... ./build-release.sh` still overrides a chosen file.
-RELEASE_VARS=(APP_URL ADMIN_EMAIL ADMIN_PASSWORD SENANGPAY_SECRET_KEYS MOCK_REDIRECT_URL SKIP_TESTS ALLOW_DIRTY)
+RELEASE_VARS=(APP_URL ADMIN_EMAIL ADMIN_PASSWORD SENANGPAY_SECRET_KEYS MOCK_REDIRECT_URL MOCK_PARTNER_TARGETS SKIP_TESTS ALLOW_DIRTY)
 
 load_release_env_file() {
   local file=$1 var saved
@@ -111,6 +115,26 @@ esac
 
 : "${APP_URL:?Set APP_URL in the shell or in a release env file, e.g. APP_URL=https://ssm-mock.example.com}"
 
+# Validate MOCK_PARTNER_TARGETS without ever echoing it (the value is passed through the
+# environment, not argv, and error messages never include it).
+MOCK_PARTNER_TARGET_COUNT=0
+if [[ -n "${MOCK_PARTNER_TARGETS:-}" ]]; then
+  if [[ "$MOCK_PARTNER_TARGETS" == *"'"* ]]; then
+    echo "error: MOCK_PARTNER_TARGETS contains a single quote, which cannot be written safely into .env (value not shown)" >&2
+    exit 1
+  fi
+  if ! MOCK_PARTNER_TARGET_COUNT="$(php -r '
+    try {
+      $d = json_decode((string) getenv("MOCK_PARTNER_TARGETS"), true, 512, JSON_THROW_ON_ERROR);
+    } catch (Throwable $e) { exit(1); }
+    if (! is_array($d) || $d === [] || array_is_list($d)) { exit(1); }
+    echo count($d);
+  ' 2>/dev/null)"; then
+    echo "error: MOCK_PARTNER_TARGETS is not a valid non-empty JSON object (value not shown)" >&2
+    exit 1
+  fi
+fi
+
 if [[ -n "${DRY_RUN:-}" ]]; then
   echo "==> Dry run; resolved settings:"
   printf '  %-22s %s\n' APP_URL "$APP_URL"
@@ -126,6 +150,11 @@ if [[ -n "${DRY_RUN:-}" ]]; then
     printf '  %-22s %s\n' SENANGPAY_SECRET_KEYS "<unset - payment mock will answer 503>"
   fi
   printf '  %-22s %s\n' MOCK_REDIRECT_URL "${MOCK_REDIRECT_URL:-<unset>}"
+  if [[ -n "${MOCK_PARTNER_TARGETS:-}" ]]; then
+    printf '  %-22s %s\n' MOCK_PARTNER_TARGETS "<set, $MOCK_PARTNER_TARGET_COUNT targets>"
+  else
+    printf '  %-22s %s\n' MOCK_PARTNER_TARGETS "<unset - Mock Partner page will show no environments>"
+  fi
   printf '  %-22s %s\n' SKIP_TESTS "${SKIP_TESTS:-<unset>}"
   printf '  %-22s %s\n' ALLOW_DIRTY "${ALLOW_DIRTY:-<unset>}"
   exit 0
@@ -175,6 +204,11 @@ else
 fi
 if [[ -n "${MOCK_REDIRECT_URL:-}" ]]; then
   printf 'MOCK_REDIRECT_URL=%s\n' "$MOCK_REDIRECT_URL" >> "$BUILD_DIR/.env"
+fi
+if [[ -n "${MOCK_PARTNER_TARGETS:-}" ]]; then
+  printf "MOCK_PARTNER_TARGETS='%s'\n" "$MOCK_PARTNER_TARGETS" >> "$BUILD_DIR/.env"
+else
+  echo "warn: MOCK_PARTNER_TARGETS not set - Mock Partner page will show no environments until it is added to .env on the server" >&2
 fi
 
 echo "==> Setting storage/bootstrap permissions"
